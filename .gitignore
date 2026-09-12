@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environment
+venv/
+env/
+.venv/
+
+# Model checkpoints (too large for GitHub)
+checkpoints/*.pt
+checkpoints/*.bin
+
+# HuggingFace cache
+.cache/
+
+# Data files (user should download separately)
+data/dnrti_je/*.json
+data/pseudo_labeled/
+
+# Logs
+logs/
+*.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
