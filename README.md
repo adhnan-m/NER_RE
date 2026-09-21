@@ -38,30 +38,30 @@ The system uses a sequential **two-phase pipeline**:
 
 ```mermaid
 flowchart LR
-    subgraph A["Phase A — Offline LLM Pipeline"]
+    subgraph A["Phase A - Offline LLM Pipeline"]
         direction TB
-        A1["Domain Knowledge\nExtractor"]
-        A2["Reliable Data\nAnnotator"]
-        A3["High-Consistency\nFilter"]
-        A4["Self-Retrieval\nReasoner"]
+        A1["Domain Knowledge Extractor"]
+        A2["Reliable Data Annotator"]
+        A3["High-Consistency Filter"]
+        A4["Self-Retrieval Reasoner"]
         A1 --> A2 --> A3 --> A4
     end
 
-    subgraph B["Phase B — Joint Neural Model"]
+    subgraph B["Phase B - Joint Neural Model"]
         direction TB
-        B1["SecureBERT+ Encoder"]
+        B1["SecureBERT Encoder"]
         B2["BiGRU"]
-        B3["NER Head\n(Dense + CRF)"]
-        B4["RE Head\n(Pool + Dense)"]
+        B3["NER Head - Dense+CRF"]
+        B4["RE Head - Pool+Dense"]
         B1 --> B2
         B2 --> B3
         B2 --> B4
     end
 
-    INPUT["Unlabeled\nCTI Text"] --> A
-    A -- "Pseudo-Labeled\nData (BIO)" --> B
-    GOLD["DNRTI-JE\nGold Data"] --> B
-    B3 --> OUT["Entity-Relation\nTriples"]
+    INPUT["Unlabeled CTI Text"] --> A
+    A -- "Pseudo-Labeled Data" --> B
+    GOLD["DNRTI-JE Gold Data"] --> B
+    B3 --> OUT["Entity-Relation Triples"]
     B4 --> OUT
 ```
 
