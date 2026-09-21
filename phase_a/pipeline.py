@@ -1,8 +1,6 @@
 """
 Phase A Pipeline — Orchestrates the full ZS-SI-CTINER pipeline
 
-Source: Paper 1 (Jiang et al., 2025), Algorithm 1
-
 Coordinates all four modules in the self-improving loop:
   1. Domain Knowledge Extractor → KNOWLEDGE section
   2. Reliable Data Annotator → N annotation sets
@@ -33,7 +31,7 @@ class PhaseAPipeline:
     """
     Full ZS-SI-CTINER pipeline for generating pseudo-labeled CTI data.
 
-    This implements the self-improving cycle from Paper 1:
+    This implements the self-improving cycle:
     1. First chunks have no demonstrations (pool is empty)
     2. High-consistency annotations are added to the demo pool
     3. Later chunks benefit from better demonstrations → better annotations

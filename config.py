@@ -2,14 +2,8 @@
 Unified Configuration for the Hybrid CTI Entity–Relation Extraction System.
 
 Architecture:
-  Phase A (Paper 1): LLM-based zero-shot self-improving NER for data generation
-  Phase B (TIJERE):  Joint neural NER+RE with SecureBERT+ / BiGRU / MSLR / EDF / CRF
-
-References:
-  Paper 1: "A zero-shot self-improving NER method for CTI via knowledge injection"
-           Jiang et al., Cybersecurity (Springer), 2025
-  TIJERE:  "TIJERE: A Novel Threat Intelligence Joint Extraction Model"
-           Mouiche & Saad, Knowledge-Based Systems, 2025
+  Phase A: LLM-based zero-shot self-improving NER for data generation
+  Phase B: Joint neural NER+RE with SecureBERT+ / BiGRU / MSLR / EDF / CRF
 """
 
 import os
@@ -18,7 +12,7 @@ from typing import List, Dict, Optional
 
 
 # ──────────────────────────────────────────────
-# Entity Type Schema (DNRTI-JE, from TIJERE)
+# Entity Type Schema (DNRTI-JE)
 # ──────────────────────────────────────────────
 
 ENTITY_TYPES: List[str] = [
@@ -49,7 +43,7 @@ NUM_NER_LABELS: int = len(BIO_LABELS)
 NUM_ENTITY_TYPES: int = len(ENTITY_TYPES)
 
 # ──────────────────────────────────────────────
-# Relation Types (DNRTI-JE Ontology, from TIJERE)
+# Relation Types (DNRTI-JE Ontology)
 # ──────────────────────────────────────────────
 
 RELATION_TYPES: List[str] = [
@@ -85,24 +79,24 @@ NUM_ENTITY_TYPE_IDS: int = len(ENTITY_TYPE_TO_ID)  # 13 (O + 12 types)
 
 
 # ──────────────────────────────────────────────
-# Phase A Configuration (Paper 1: ZS-SI-CTINER)
+# Phase A Configuration (ZS-SI-CTINER)
 # ──────────────────────────────────────────────
 
 @dataclass
 class PhaseAConfig:
-    """Configuration for Paper 1's self-improving NER data generation."""
+    """Configuration for the self-improving NER data generation pipeline."""
 
     # Local LLM settings (via Ollama)
     llm_model: str = "mistral"              # Ollama model name
     llm_base_url: str = "http://localhost:11434"
 
-    # Self-consistency parameters (from Paper 1, Table 3)
+    # Self-consistency parameters
     num_sampling_rounds: int = 10           # N: number of annotation rounds per sample
     temperature: float = 0.7                # T: LLM sampling temperature
     num_demo_samples: int = 16              # k: demonstrations in prompt
     num_nearest_neighbors: int = 50         # K_nn: candidates before MDIDR selection
 
-    # Threshold filtering (from Paper 1, Section 3.3)
+    # Threshold filtering
     entity_threshold: float = 0.5           # θ_entity: min entity-level SC score
     sample_threshold: float = 0.5           # θ_sample: min sample-level SC score
 
@@ -115,12 +109,12 @@ class PhaseAConfig:
 
 
 # ──────────────────────────────────────────────
-# Phase B Configuration (TIJERE: Joint NER+RE)
+# Phase B Configuration (Joint NER+RE)
 # ──────────────────────────────────────────────
 
 @dataclass
 class PhaseBConfig:
-    """Configuration for TIJERE's joint neural extraction model."""
+    """Configuration for the joint neural extraction model."""
 
     # SecureBERT+ encoder
     encoder_model_name: str = "ehsanaghaei/SecureBERT_Plus"
@@ -152,7 +146,7 @@ class PhaseBConfig:
     weight_decay: float = 0.01
     max_grad_norm: float = 1.0
 
-    # Loss weights (α and β from TIJERE Eq. 10)
+    # Loss weights (α and β)
     ner_loss_weight: float = 1.0            # α
     re_loss_weight: float = 1.0             # β
 

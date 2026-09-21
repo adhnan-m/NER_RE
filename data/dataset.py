@@ -1,10 +1,8 @@
 """
-TIJERE Dataset with MSLR Generation
-
-Source: TIJERE (Mouiche & Saad, 2025), Section 3.3 and 3.4.1
+Joint Dataset with MSLR Generation
 
 Implements:
-- DNRTI-JE dataset loading (JSON format from TIJERE GitHub)
+- DNRTI-JE dataset loading (JSON format)
 - Multisequence Labeling Representation (MSLR) generation
 - Expert Domain Features (EDF): entity_mask + entity_type construction
 - Entity pair enumeration for RE training/inference
@@ -35,9 +33,9 @@ from config import (
 )
 
 
-class TIJEREDataset(Dataset):
+class JointDataset(Dataset):
     """
-    Dataset for TIJERE joint NER+RE training.
+    Dataset for joint NER+RE training.
 
     Each __getitem__ returns one MSLR sequence (one entity pair from one sentence).
     A single sentence with K entity pairs contributes K samples to the dataset.
@@ -244,11 +242,11 @@ class TIJEREDataset(Dataset):
                     ent_i = entities[i]
                     ent_j = entities[j]
 
-                    # Entity masks (EDF — TIJERE Section 3.2)
+                    # Entity masks (EDF)
                     mask_e1 = self._build_entity_mask(ent_i, offset_mapping, seq_length)
                     mask_e2 = self._build_entity_mask(ent_j, offset_mapping, seq_length)
 
-                    # Entity type IDs (EDF — TIJERE Section 3.2)
+                    # Entity type IDs (EDF)
                     type_e1 = ENTITY_TYPE_TO_ID.get(ent_i.get("type", "O"), 0)
                     type_e2 = ENTITY_TYPE_TO_ID.get(ent_j.get("type", "O"), 0)
 

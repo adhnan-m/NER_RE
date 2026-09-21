@@ -1,10 +1,8 @@
 """
-TIJERE Trainer — Phase B, Joint NER+RE Training Loop
-
-Source: TIJERE (Mouiche & Saad, 2025), Section 3.5.1
+Joint Trainer — Phase B, Joint NER+RE Training Loop
 
 Joint training with:
-- Combined loss: L = α·L_NER + β·L_RE (Eq. 10)
+- Combined loss: L = α·L_NER + β·L_RE
 - Differential learning rates: lower LR for pretrained SecureBERT+
 - Gradient clipping for stable training
 - Validation-based model selection
@@ -24,16 +22,16 @@ from tqdm import tqdm
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import ID_TO_LABEL, ID_TO_RELATION
-from models.tijere_model import TIJEREModel
-from data.dataset import TIJEREDataset, collate_fn
+from models.joint_model import JointModel
+from data.dataset import JointDataset, collate_fn
 from training.evaluate import evaluate_ner, evaluate_re
 
 
-class TIJERETrainer:
+class JointTrainer:
     """
-    Joint NER+RE trainer for the TIJERE model.
+    Joint NER+RE trainer.
 
-    Implements the training procedure from TIJERE Section 3.5.1:
+    Implements the training procedure:
     - 70/15/15 train/val/test split (handled externally)
     - SecureBERT+-BiGRU-CRF + MSLR/EDF architecture
     - Joint optimization of NER (CRF) and RE (cross-entropy)
@@ -41,9 +39,9 @@ class TIJERETrainer:
 
     def __init__(
         self,
-        model: TIJEREModel,
-        train_dataset: TIJEREDataset,
-        val_dataset: Optional[TIJEREDataset] = None,
+        model: JointModel,
+        train_dataset: JointDataset,
+        val_dataset: Optional[JointDataset] = None,
         batch_size: int = 8,
         learning_rate: float = 2e-5,
         encoder_learning_rate: float = 1e-5,

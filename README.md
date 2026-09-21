@@ -1,6 +1,6 @@
 # Hybrid CTI Entity-Relation Extraction System
 
-A **B.Tech Cyber Threat Intelligence** project that extracts entity-relation triples from Cyber Threat Intelligence (CTI) text using a hybrid two-phase architecture combining two research papers.
+A **B.Tech Cyber Threat Intelligence** project that extracts entity-relation triples from Cyber Threat Intelligence (CTI) text using a hybrid two-phase architecture.
 
 ## Example
 
@@ -27,12 +27,12 @@ Triples:
 
 ## Architecture
 
-The system integrates two papers into a sequential **two-phase pipeline**:
+The system uses a sequential **two-phase pipeline**:
 
-| Phase | Paper | Role |
-|-------|-------|------|
-| **Phase A** (Offline) | *"A zero-shot self-improving NER method for CTI via knowledge injection"* — Jiang et al., 2025 | LLM-based data generator: produces high-quality pseudo-labeled NER annotations on unlabeled CTI text |
-| **Phase B** (Training + Inference) | *"TIJERE: A Novel Threat Intelligence Joint Extraction Model"* — Mouiche & Saad, 2025 | Supervised neural joint NER+RE model: SecureBERT+ -> BiGRU -> CRF (NER) + Entity Pooling/Type Embedding -> Dense (RE) |
+| Phase | Role |
+|-------|------|
+| **Phase A** (Offline) | LLM-based data generator: produces high-quality pseudo-labeled NER annotations on unlabeled CTI text |
+| **Phase B** (Training + Inference) | Supervised neural joint NER+RE model: SecureBERT+ -> BiGRU -> CRF (NER) + Entity Pooling/Type Embedding -> Dense (RE) |
 
 ### Data Flow
 
@@ -63,7 +63,7 @@ NER_RE/
 ├── main.py                             # CLI entry point
 ├── requirements.txt                    # Python dependencies
 │
-├── phase_a/                            # Paper 1: Self-Improving NER (LLM-based)
+├── phase_a/                            # Self-Improving NER (LLM-based)
 │   ├── domain_knowledge_extractor.py   #   LLM knowledge generation per entity type
 │   ├── reliable_data_annotator.py      #   Multi-round LLM annotation (Co-STAR prompts)
 │   ├── high_consistency_filter.py      #   SC scoring + two-stage threshold filtering
@@ -71,8 +71,8 @@ NER_RE/
 │   ├── bio_label_converter.py          #   JSON entities -> BIO token labels (bridge)
 │   └── pipeline.py                     #   Orchestrates the full self-improving loop
 │
-├── models/                             # TIJERE: Joint Neural Model
-│   └── tijere_model.py                 #   SecureBERT+ -> BiGRU -> CRF + RE Dense
+├── models/                             # Joint Neural Model
+│   └── joint_model.py                  #   SecureBERT+ -> BiGRU -> CRF + RE Dense
 │
 ├── data/                               # Dataset handling
 │   └── dataset.py                      #   MSLR generation, BIO alignment, entity pairs
@@ -153,7 +153,7 @@ This will:
 1. Create sample training data (6 CTI sentences)
 2. Generate MSLR datasets
 3. Download SecureBERT+ (first time only)
-4. Train the TIJERE model for 2 epochs
+4. Train the joint model for 2 epochs
 5. Run inference on test sentences
 
 Expected output: decreasing loss across epochs and triple-format output.
@@ -273,12 +273,6 @@ All hyperparameters are in [`config.py`](config.py):
 | `re_loss_weight` | 1.0 | Weight for RE loss (beta) |
 
 ---
-
-## References
-
-1. Jiang, Y., et al. (2025). *"A zero-shot self-improving NER method for cyber threat intelligence via knowledge injection."* Cybersecurity (Springer).
-
-2. Mouiche, I. & Saad, S. (2025). *"TIJERE: A Novel Threat Intelligence Joint Extraction Model based on Analyst Expert Knowledge."* Knowledge-Based Systems.
 
 ---
 

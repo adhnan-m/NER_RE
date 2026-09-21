@@ -1,7 +1,7 @@
 """
 Inference Pipeline — Text → Entities → Pairs → Relations → Triples
 
-Implements the TIJERE inference-time data flow:
+Implements the inference-time data flow:
   1. New CTI text → SecureBERT+ tokenizer → input_ids
   2. SecureBERT+ → BiGRU → H^{BiGRU}
   3. NER Dense + CRF → BIO labels → decoded entities
@@ -28,21 +28,21 @@ from config import (
     ID_TO_RELATION,
     LABEL_TO_ID,
 )
-from models.tijere_model import TIJEREModel
+from models.joint_model import JointModel
 
 
 class InferencePipeline:
     """
     Full inference pipeline: cleaned CTI text → entity–relation triples.
 
-    This is the Phase B inference-time component. Paper 1's contribution
+    This is the Phase B inference-time component. Phase A's contribution
     is already baked into the model through training data. At inference,
-    only the TIJERE neural model runs (single forward pass per entity pair).
+    only the joint neural model runs (single forward pass per entity pair).
     """
 
     def __init__(
         self,
-        model: TIJEREModel,
+        model: JointModel,
         tokenizer_name: str = "ehsanaghaei/SecureBERT_Plus",
         max_seq_length: int = 256,
         device: Optional[str] = None,

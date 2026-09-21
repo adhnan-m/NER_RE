@@ -1,1 +1,1 @@
-"""Data handling for TIJERE"""
+"""Data handling for joint NER+RE model"""

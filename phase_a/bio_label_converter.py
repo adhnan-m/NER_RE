@@ -1,12 +1,12 @@
 """
 BIO Label Converter — Phase A, Bridge Module
 
-Converts Paper 1's JSON entity output format to BIO token-level labels
-compatible with TIJERE's CRF-based NER training.
+Converts Phase A's JSON entity output format to BIO token-level labels
+compatible with the CRF-based NER training in Phase B.
 
-This is the bridge between the two papers:
-- Paper 1 outputs: [{entity: "APT29", type: "HackOrg", start: 0, end: 5}, ...]
-- TIJERE expects: BIO token labels aligned with SecureBERT+ tokenization
+This is the bridge between the two phases:
+- Phase A outputs: [{entity: "APT29", type: "HackOrg", start: 0, end: 5}, ...]
+- Phase B expects: BIO token labels aligned with SecureBERT+ tokenization
 
 Input:  (text, entity_spans, entity_types) from Phase A
 Output: Token-level BIO label sequences aligned with SecureBERT+ tokenization
@@ -24,7 +24,7 @@ class BIOLabelConverter:
     Converts character-level entity annotations to token-level BIO labels.
 
     Handles the critical alignment between:
-    - Character offsets (from Paper 1's JSON output)
+    - Character offsets (from Phase A's JSON output)
     - Subword token positions (from SecureBERT+ tokenizer)
     """
 

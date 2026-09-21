@@ -1,9 +1,7 @@
 """
-TIJERE Joint Model — Phase B, Complete Architecture
+Joint NER+RE Model — Phase B, Complete Architecture
 
-Source: TIJERE (Mouiche & Saad, 2025), Section 3.4
-
-Architecture (8 layers from the paper):
+Architecture (8 layers):
   1. Tokenization + MSLR generation
   2. SecureBERT+ Embedding
   3. BiGRU Layer
@@ -34,9 +32,9 @@ from config import (
 )
 
 
-class TIJEREModel(nn.Module):
+class JointModel(nn.Module):
     """
-    TIJERE: Joint Entity and Relation Extraction Model
+    Joint Entity and Relation Extraction Model
 
     Combines:
     - SecureBERT+ encoder (cybersecurity-specialized transformer)
@@ -176,7 +174,7 @@ class TIJEREModel(nn.Module):
         """
         Pool entity representations using entity mask.
 
-        Implements TIJERE Section 3.4.6:
+        Implements entity pooling (Section 3.4.6):
         For each entity, compute mean of its token-level BiGRU representations.
 
         Args:
@@ -224,11 +222,11 @@ class TIJEREModel(nn.Module):
             re_loss: Cross-entropy loss (if labels provided)
             re_logits: Relation logits ∈ ℝ^{batch×num_relations}
         """
-        # Entity pooling (TIJERE Section 3.4.6)
+        # Entity pooling
         pool_e1 = self._entity_pooling(h_bigru, entity_mask_e1)  # (batch, dim)
         pool_e2 = self._entity_pooling(h_bigru, entity_mask_e2)  # (batch, dim)
 
-        # Entity type embedding (TIJERE Section 3.4.4)
+        # Entity type embedding
         embed_type_e1 = self.entity_type_embedding(entity_type_e1)  # (batch, embed_dim)
         embed_type_e2 = self.entity_type_embedding(entity_type_e2)  # (batch, embed_dim)
 
@@ -311,7 +309,7 @@ class TIJEREModel(nn.Module):
             result["re_logits"] = re_logits
             result["re_predictions"] = re_logits.argmax(dim=-1)
 
-        # Combined loss (TIJERE Eq. 10: L = α·L_NER + β·L_RE)
+        # Combined loss (L = α·L_NER + β·L_RE)
         total_loss = None
         if ner_loss is not None:
             total_loss = self.ner_loss_weight * ner_loss

@@ -1,8 +1,6 @@
 """
 Domain Knowledge Extractor — Phase A, Module 1
 
-Source: Paper 1 (Jiang et al., 2025), Section 3.1
-
 Uses the LLM to automatically generate domain-specific NER knowledge
 statements for each entity type. This knowledge is injected into
 subsequent annotation prompts to bridge the gap between general LLM
@@ -57,7 +55,7 @@ class DomainKnowledgeExtractor:
     Generates domain-specific NER knowledge for each entity type
     using the LLM's knowledge generation capability.
 
-    Implements Paper 1, Section 3.1:
+    Implements the knowledge extraction step:
     W_t = LLM(T, S_t, KB_t) for each entity type t
     """
 

@@ -5,7 +5,7 @@ Computes Precision, Recall, F1 for both tasks:
 - NER: Entity-level evaluation using seqeval (strict span + type matching)
 - RE: Relation classification accuracy, P/R/F1
 
-Following TIJERE Section 3.5.1:
+Evaluation criteria:
 - NER: An entity is correct only if both span and type match
 - RE: A relation is correct when entity pair and relation type match
 """

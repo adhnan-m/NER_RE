@@ -1,8 +1,6 @@
 """
 Self-Retrieval Reasoner — Phase A, Module 4
 
-Source: Paper 1 (Jiang et al., 2025), Section 3.4
-
 Maintains a growing demo pool of high-consistency annotated samples.
 For each new input, retrieves the top-k most relevant demonstrations
 using Multi-Dimensional Integrated Demonstration Retrieval (MDIDR),
@@ -23,7 +21,7 @@ class SelfRetrievalReasoner:
     """
     Demo pool management + MDIDR retrieval.
 
-    Implements Paper 1, Section 3.4:
+    Implements the demo pool management + MDIDR retrieval:
     - Maintains demo pool H of (text, entities, sc_score) tuples
     - Computes embeddings for similarity-based retrieval
     - MDIDR: Multi-Dimensional Integrated Demonstration Retrieval

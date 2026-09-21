@@ -8,6 +8,9 @@ dist/
 build/
 *.egg
 
+# Project explanation (not for git)
+PROJECT_EXPLANATION.md
+
 # Virtual environment
 venv/
 env/

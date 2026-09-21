@@ -2,14 +2,14 @@
 Main Entry Point — Hybrid CTI Entity–Relation Extraction System
 
 Architecture:
-  Phase A (Paper 1): LLM-based zero-shot self-improving NER for data generation
-  Phase B (TIJERE):  Joint neural NER+RE with SecureBERT+ / BiGRU / MSLR / EDF / CRF
+  Phase A: LLM-based zero-shot self-improving NER for data generation
+  Phase B: Joint neural NER+RE with SecureBERT+ / BiGRU / MSLR / EDF / CRF
 
 Usage:
   # Phase A: Generate pseudo-labeled data from unlabeled CTI text
   python main.py --phase a --input data/unlabeled_cti.txt
 
-  # Phase B: Train the TIJERE joint model
+  # Phase B: Train the joint model
   python main.py --phase b --mode train --train-data data/dnrti_je/train.json --val-data data/dnrti_je/val.json
 
   # Phase B: Run inference on new CTI text
@@ -17,12 +17,6 @@ Usage:
 
   # Full demo: train on sample data and run inference
   python main.py --demo
-
-References:
-  Paper 1: "A zero-shot self-improving NER method for CTI via knowledge injection"
-           Jiang et al., Cybersecurity (Springer), 2025
-  TIJERE:  "TIJERE: A Novel Threat Intelligence Joint Extraction Model"
-           Mouiche & Saad, Knowledge-Based Systems, 2025
 """
 
 import argparse
@@ -33,9 +27,9 @@ import sys
 import torch
 
 from config import PhaseAConfig, PhaseBConfig, ensure_dirs
-from models.tijere_model import TIJEREModel
-from data.dataset import TIJEREDataset, collate_fn
-from training.trainer import TIJERETrainer
+from models.joint_model import JointModel
+from data.dataset import JointDataset, collate_fn
+from training.trainer import JointTrainer
 from inference.predict import InferencePipeline
 
 
@@ -43,7 +37,7 @@ def create_sample_data():
     """
     Create a small sample dataset in DNRTI-JE format for demonstration.
 
-    This sample data uses the format from TIJERE's DNRTI-JE dataset:
+    This sample data uses the DNRTI-JE dataset format:
     each sample has text, entities (with start/end/type), relations
     (with head/tail entity indices and type), and entity_labels (BIO).
     """
@@ -170,12 +164,12 @@ def run_demo():
     print("\n[2/4] Building MSLR datasets...")
     config = PhaseBConfig()
 
-    train_dataset = TIJEREDataset(
+    train_dataset = JointDataset(
         data_path=train_path,
         tokenizer_name=config.encoder_model_name,
         max_seq_length=config.max_seq_length,
     )
-    val_dataset = TIJEREDataset(
+    val_dataset = JointDataset(
         data_path=val_path,
         tokenizer_name=config.encoder_model_name,
         max_seq_length=config.max_seq_length,
@@ -185,8 +179,8 @@ def run_demo():
     print(f"  Val MSLR samples: {len(val_dataset)}")
 
     # Step 3: Create model and train
-    print("\n[3/4] Initializing TIJERE model and training...")
-    model = TIJEREModel(
+    print("\n[3/4] Initializing model and training...")
+    model = JointModel(
         encoder_model_name=config.encoder_model_name,
         encoder_hidden_size=config.encoder_hidden_size,
         bigru_hidden_size=config.bigru_hidden_size,
@@ -204,7 +198,7 @@ def run_demo():
     print(f"  Total parameters: {total_params:,}")
     print(f"  Trainable parameters: {trainable_params:,}")
 
-    trainer = TIJERETrainer(
+    trainer = JointTrainer(
         model=model,
         train_dataset=train_dataset,
         val_dataset=val_dataset,
@@ -248,7 +242,7 @@ def run_demo():
 
 
 def run_train(args):
-    """Train the TIJERE model on provided data."""
+    """Train the joint model on provided data."""
     ensure_dirs()
     config = PhaseBConfig()
 
@@ -256,7 +250,7 @@ def run_train(args):
     val_path = args.val_data or config.val_data_path
 
     print("[Train] Loading datasets...")
-    train_dataset = TIJEREDataset(
+    train_dataset = JointDataset(
         data_path=train_path,
         tokenizer_name=config.encoder_model_name,
         max_seq_length=config.max_seq_length,
@@ -264,7 +258,7 @@ def run_train(args):
 
     val_dataset = None
     if val_path and os.path.exists(val_path):
-        val_dataset = TIJEREDataset(
+        val_dataset = JointDataset(
             data_path=val_path,
             tokenizer_name=config.encoder_model_name,
             max_seq_length=config.max_seq_length,
@@ -274,7 +268,7 @@ def run_train(args):
     if val_dataset:
         print(f"[Train] Val MSLR samples: {len(val_dataset)}")
 
-    model = TIJEREModel(
+    model = JointModel(
         encoder_model_name=config.encoder_model_name,
         encoder_hidden_size=config.encoder_hidden_size,
         bigru_hidden_size=config.bigru_hidden_size,
@@ -287,7 +281,7 @@ def run_train(args):
         re_loss_weight=config.re_loss_weight,
     )
 
-    trainer = TIJERETrainer(
+    trainer = JointTrainer(
         model=model,
         train_dataset=train_dataset,
         val_dataset=val_dataset,
@@ -315,7 +309,7 @@ def run_infer(args):
         return
 
     print(f"[Infer] Loading model from {model_path}...")
-    model = TIJEREModel(
+    model = JointModel(
         encoder_model_name=config.encoder_model_name,
         encoder_hidden_size=config.encoder_hidden_size,
         bigru_hidden_size=config.bigru_hidden_size,

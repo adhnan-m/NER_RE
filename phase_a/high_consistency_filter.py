@@ -1,8 +1,6 @@
 """
 High-Consistency Annotation Filter — Phase A, Module 3
 
-Source: Paper 1 (Jiang et al., 2025), Section 3.3
-
 Computes self-consistency (SC) scores at entity-level and sample-level,
 then applies two-stage threshold filtering and voting aggregation to
 select the most reliable entity annotations.
@@ -19,7 +17,7 @@ class HighConsistencyFilter:
     """
     Two-stage threshold filtering and annotation aggregation.
 
-    Implements Paper 1, Section 3.3:
+    Implements the two-stage threshold filtering and annotation aggregation:
     1. Entity-level SC score: frequency of each (entity, type) across N rounds
     2. Sample-level SC score: average of entity-level SC scores
     3. Entity-level threshold filtering: discard entities with SC < θ_entity

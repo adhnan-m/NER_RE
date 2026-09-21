@@ -1,1 +1,1 @@
-"""Phase B Models: TIJERE Joint Neural Extraction"""
+"""Phase B Models: Joint Neural Extraction"""

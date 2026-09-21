@@ -1,8 +1,6 @@
 """
 Reliable Data Annotator — Phase A, Module 2
 
-Source: Paper 1 (Jiang et al., 2025), Section 3.2
-
 Calls the LLM N times on the same input text with a structured prompt
 (based on Co-STAR framework) to generate multiple annotation sets.
 The multiple samplings capture the variance/randomness of LLM outputs,
@@ -23,7 +21,7 @@ class ReliableDataAnnotator:
     """
     Multi-round LLM annotation with structured Co-STAR prompts.
 
-    Implements Paper 1, Section 3.2:
+    Implements the multi-round LLM annotation with structured Co-STAR prompts:
     - Constructs prompts with 6 sections: KNOWLEDGE, OBJECTIVE, STYLE,
       DEMONSTRATIONS, INPUT, OUTPUT
     - Calls LLM N times per sample at temperature T
