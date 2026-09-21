@@ -36,21 +36,33 @@ The system uses a sequential **two-phase pipeline**:
 
 ### Data Flow
 
-```
-                          Phase A (Offline)                          Phase B (Neural)
-                    ┌─────────────────────────┐              ┌──────────────────────────┐
- Unlabeled CTI  --> │ Domain Knowledge Extractor│              │    SecureBERT+ Encoder    │
-    Text            │ Reliable Data Annotator   │ Pseudo-      │         BiGRU             │
-                    │ High-Consistency Filter   │ Labeled  --> │   ┌─────────┬──────────┐  │
-                    │ Self-Retrieval Reasoner   │ Data (BIO)   │   │ NER Head │  RE Head │  │
-                    └─────────────────────────┘              │   │(Dense+CRF)│(Pool+Dense)│ │
-                                                              │   └─────────┴──────────┘  │
- DNRTI-JE Gold Data ─────────────────────────────────────────>│                            │
-                                                              └──────────────────────────┘
-                                                                         │
-                                                                         v
-                                                              Entity-Relation Triples
-                                                              (APT29, uses, Mimikatz)
+```mermaid
+flowchart LR
+    subgraph A["Phase A — Offline LLM Pipeline"]
+        direction TB
+        A1["Domain Knowledge\nExtractor"]
+        A2["Reliable Data\nAnnotator"]
+        A3["High-Consistency\nFilter"]
+        A4["Self-Retrieval\nReasoner"]
+        A1 --> A2 --> A3 --> A4
+    end
+
+    subgraph B["Phase B — Joint Neural Model"]
+        direction TB
+        B1["SecureBERT+ Encoder"]
+        B2["BiGRU"]
+        B3["NER Head\n(Dense + CRF)"]
+        B4["RE Head\n(Pool + Dense)"]
+        B1 --> B2
+        B2 --> B3
+        B2 --> B4
+    end
+
+    INPUT["Unlabeled\nCTI Text"] --> A
+    A -- "Pseudo-Labeled\nData (BIO)" --> B
+    GOLD["DNRTI-JE\nGold Data"] --> B
+    B3 --> OUT["Entity-Relation\nTriples"]
+    B4 --> OUT
 ```
 
 ---
@@ -102,7 +114,7 @@ NER_RE/
 ### Step 1: Clone the Repository
 
 ```bash
-git clone https://github.com/<your-username>/NER_RE.git
+git clone https://github.com/adhnan-m/NER_RE.git
 cd NER_RE
 ```
 
@@ -271,8 +283,6 @@ All hyperparameters are in [`config.py`](config.py):
 | `num_epochs` | 4 | Number of training epochs |
 | `ner_loss_weight` | 1.0 | Weight for NER loss (alpha) |
 | `re_loss_weight` | 1.0 | Weight for RE loss (beta) |
-
----
 
 ---
 
