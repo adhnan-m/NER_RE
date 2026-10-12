@@ -1,35 +1,15 @@
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
 *.egg-info/
 dist/
 build/
 *.egg
 
-# Project explanation (not for git)
-PROJECT_EXPLANATION.md
-
-# Virtual environment
+# Virtual environments
 venv/
-env/
 .venv/
-
-# Model checkpoints (too large for GitHub)
-checkpoints/*.pt
-checkpoints/*.bin
-
-# HuggingFace cache
-.cache/
-
-# Data files (user should download separately)
-data/dnrti_je/*.json
-data/pseudo_labeled/
-
-# Logs
-logs/
-*.log
+env/
 
 # IDE
 .vscode/
@@ -37,6 +17,18 @@ logs/
 *.swp
 *.swo
 
+# Data (large files)
+data/*.json
+
+# Model checkpoints
+checkpoints/
+
+# Logs
+logs/
+
 # OS
 .DS_Store
 Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/

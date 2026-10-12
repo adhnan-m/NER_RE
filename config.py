@@ -1,182 +1,134 @@
 """
-Unified Configuration for the Hybrid CTI Entity–Relation Extraction System.
+TIJERE Configuration
+====================
+Central configuration for the TIJERE (Threat Intelligence Joint Entity and
+Relation Extraction) architecture.
 
-Architecture:
-  Phase A: LLM-based zero-shot self-improving NER for data generation
-  Phase B: Joint neural NER+RE with SecureBERT+ / BiGRU / MSLR / EDF / CRF
+Reference: https://github.com/imouiche/TIJERE
 """
 
 import os
-from dataclasses import dataclass, field
-from typing import List, Dict, Optional
+import torch
 
+# =============================================================================
+# Paths
+# =============================================================================
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.path.join(BASE_DIR, "data")
+CHECKPOINT_DIR = os.path.join(BASE_DIR, "checkpoints")
+LOG_DIR = os.path.join(BASE_DIR, "logs")
 
-# ──────────────────────────────────────────────
-# Entity Type Schema (DNRTI-JE)
-# ──────────────────────────────────────────────
+DATASET_FILE = os.path.join(DATA_DIR, "dnrti-je.json")
+TRAIN_FILE = os.path.join(DATA_DIR, "train.json")
+DEV_FILE = os.path.join(DATA_DIR, "dev.json")
+TEST_FILE = os.path.join(DATA_DIR, "test.json")
 
-ENTITY_TYPES: List[str] = [
-    "HackOrg",    # Hacker organization / threat actor group
-    "OffAct",     # Offensive action / attack activity
-    "SamFile",    # Sample file / malware sample
-    "SecTeam",    # Security team / researcher organization
-    "Tool",       # Hacking tool / software
-    "Time",       # Temporal reference
-    "Purp",       # Purpose / motivation
-    "Area",       # Geographic area / region
-    "Org",        # Organization (victim / target)
-    "Way",        # Attack method / technique
-    "Exp",        # Exploit / vulnerability
-    "Features",   # Characteristics / attributes
-]
+# =============================================================================
+# Model Selection
+# =============================================================================
+# Options: "roberta-base", "ehsanaghaei/SecureBERT", "ehsanaghaei/SecureBERT_Plus"
+PLM_MODEL_NAME = "ehsanaghaei/SecureBERT_Plus"
 
-# BIO label set derived from entity types
-BIO_LABELS: List[str] = ["O"]  # Outside
-for etype in ENTITY_TYPES:
-    BIO_LABELS.append(f"B-{etype}")
-    BIO_LABELS.append(f"I-{etype}")
+# =============================================================================
+# NER Labels — 13 entity types × BIO + O + null = 26 + 1 padding
+# =============================================================================
+NEID2TYPE = {
+    0: "null",       # padding / null class
+    1: "O",
+    2: "B-Area",
+    3: "I-Area",
+    4: "B-Exp",
+    5: "I-Exp",
+    6: "B-Features",
+    7: "I-Features",
+    8: "B-HackOrg",
+    9: "I-HackOrg",
+    10: "B-OffAct",
+    11: "I-OffAct",
+    12: "B-Org",
+    13: "I-Org",
+    14: "B-Purp",
+    15: "I-Purp",
+    16: "B-SamFile",
+    17: "I-SamFile",
+    18: "B-SecTeam",
+    19: "I-SecTeam",
+    20: "B-Time",
+    21: "I-Time",
+    22: "B-Tool",
+    23: "I-Tool",
+    24: "B-Way",
+    25: "I-Way",
+}
 
-LABEL_TO_ID: Dict[str, int] = {label: idx for idx, label in enumerate(BIO_LABELS)}
-ID_TO_LABEL: Dict[int, str] = {idx: label for label, idx in LABEL_TO_ID.items()}
+NETYPE2ID = {v: k for k, v in NEID2TYPE.items()}
+NUM_NER_LABELS = len(NEID2TYPE)  # 26
 
-NUM_NER_LABELS: int = len(BIO_LABELS)
-NUM_ENTITY_TYPES: int = len(ENTITY_TYPES)
+# =============================================================================
+# RE Labels — 15 relation types + noRelation + null = 17
+# =============================================================================
+REID2TYPE = {
+    0: "null",
+    1: "noRelation",
+    2: "targets",
+    3: "uses",
+    4: "locatedAt",
+    5: "hasAttackTime",
+    6: "hasCharacteristics",
+    7: "associatedWith",
+    8: "discovers",
+    9: "monitors",
+    10: "motivates",
+    11: "analyses",
+    12: "targetedBy",
+    13: "usedBy",
+    14: "discoveredBy",
+    15: "monitoredBy",
+    16: "motivatedBy",
+}
 
-# ──────────────────────────────────────────────
-# Relation Types (DNRTI-JE Ontology)
-# ──────────────────────────────────────────────
+RETYPE2ID = {v: k for k, v in REID2TYPE.items()}
+NUM_RE_LABELS = len(REID2TYPE)  # 17
 
-RELATION_TYPES: List[str] = [
-    "noRelation",
-    "analyses",
-    "associatedWith",
-    "discovers",
-    "discoveredBy",
-    "hasAttackTime",
-    "hasCharacteristics",
-    "locatedAt",
-    "monitors",
-    "monitoredBy",
-    "motivates",
-    "motivatedBy",
-    "uses",
-    "usedBy",
-    "targets",
-    "targetedBy",
-]
+# =============================================================================
+# Tokenizer / Sequence
+# =============================================================================
+MAX_SEQ_LEN = 150
+DO_LOWER_CASE = True
 
-RELATION_TO_ID: Dict[str, int] = {rel: idx for idx, rel in enumerate(RELATION_TYPES)}
-ID_TO_RELATION: Dict[int, str] = {idx: rel for rel, idx in RELATION_TO_ID.items()}
-NUM_RELATIONS: int = len(RELATION_TYPES)
+# =============================================================================
+# Model Hyperparameters (TIJERE architecture)
+# =============================================================================
+PLM_HIDDEN_SIZE = 768       # RoBERTa-base hidden size
+BIGRU_HIDDEN_SIZE = 256     # BiGRU hidden dim (each direction)
+BIGRU_NUM_LAYERS = 1
+BIGRU_DROPOUT = 0.3
 
-# Entity type to ID for entity type embedding
-ENTITY_TYPE_TO_ID: Dict[str, int] = {"O": 0}  # 0 = no entity type
-for idx, etype in enumerate(ENTITY_TYPES, start=1):
-    ENTITY_TYPE_TO_ID[etype] = idx
+ENTITY_TYPE_EMB_DIM = 50    # Expert Domain Feature: entity-type embedding dim
+RE_HIDDEN_DIM = 256         # RE classifier hidden dim
+RE_DROPOUT = 0.3
 
-ID_TO_ENTITY_TYPE: Dict[int, str] = {v: k for k, v in ENTITY_TYPE_TO_ID.items()}
-NUM_ENTITY_TYPE_IDS: int = len(ENTITY_TYPE_TO_ID)  # 13 (O + 12 types)
+# =============================================================================
+# Training Hyperparameters
+# =============================================================================
+SEED = 42
+BATCH_SIZE = 16
+NUM_EPOCHS = 30
+LEARNING_RATE = 2e-5
+WEIGHT_DECAY = 0.01
+WARMUP_RATIO = 0.1
+MAX_GRAD_NORM = 1.0
 
+NER_LOSS_WEIGHT = 1.0       # CRF NER loss weight
+RE_LOSS_WEIGHT = 1.0        # RE classification loss weight
 
-# ──────────────────────────────────────────────
-# Phase A Configuration (ZS-SI-CTINER)
-# ──────────────────────────────────────────────
+# =============================================================================
+# Device
+# =============================================================================
+DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-@dataclass
-class PhaseAConfig:
-    """Configuration for the self-improving NER data generation pipeline."""
-
-    # Local LLM settings (via Ollama)
-    llm_model: str = "mistral"              # Ollama model name
-    llm_base_url: str = "http://localhost:11434"
-
-    # Self-consistency parameters
-    num_sampling_rounds: int = 10           # N: number of annotation rounds per sample
-    temperature: float = 0.7                # T: LLM sampling temperature
-    num_demo_samples: int = 16              # k: demonstrations in prompt
-    num_nearest_neighbors: int = 50         # K_nn: candidates before MDIDR selection
-
-    # Threshold filtering
-    entity_threshold: float = 0.5           # θ_entity: min entity-level SC score
-    sample_threshold: float = 0.5           # θ_sample: min sample-level SC score
-
-    # Knowledge base paths
-    seed_examples_path: str = "phase_a/knowledge/seed_examples.json"
-    knowledge_base_path: str = "phase_a/knowledge/kb.json"
-
-    # Output
-    output_dir: str = "data/pseudo_labeled"
-
-
-# ──────────────────────────────────────────────
-# Phase B Configuration (Joint NER+RE)
-# ──────────────────────────────────────────────
-
-@dataclass
-class PhaseBConfig:
-    """Configuration for the joint neural extraction model."""
-
-    # SecureBERT+ encoder
-    encoder_model_name: str = "ehsanaghaei/SecureBERT_Plus"
-    encoder_hidden_size: int = 768          # SecureBERT+ output dim
-    max_seq_length: int = 256               # Max tokens per sequence
-
-    # BiGRU
-    bigru_hidden_size: int = 256            # Hidden dim per direction (total = 512)
-    bigru_num_layers: int = 1
-    bigru_dropout: float = 0.3
-
-    # Entity Type Embedding
-    entity_type_embedding_dim: int = 512    # Must match BiGRU output dim (2 * 256)
-
-    # NER head
-    ner_dense_hidden: int = 512             # Matches BiGRU output dim
-    num_ner_labels: int = NUM_NER_LABELS
-
-    # RE head
-    re_dense_hidden: int = 512
-    num_relations: int = NUM_RELATIONS
-
-    # Training
-    learning_rate: float = 2e-5
-    encoder_learning_rate: float = 1e-5     # Lower LR for pretrained encoder
-    batch_size: int = 8
-    num_epochs: int = 4
-    warmup_ratio: float = 0.1
-    weight_decay: float = 0.01
-    max_grad_norm: float = 1.0
-
-    # Loss weights (α and β)
-    ner_loss_weight: float = 1.0            # α
-    re_loss_weight: float = 1.0             # β
-
-    # Data
-    train_data_path: str = "data/dnrti_je/train.json"
-    val_data_path: str = "data/dnrti_je/val.json"
-    test_data_path: str = "data/dnrti_je/test.json"
-
-    # Model save
-    model_save_dir: str = "checkpoints"
-    best_model_path: str = "checkpoints/best_model.pt"
-
-
-# ──────────────────────────────────────────────
-# Project Paths
-# ──────────────────────────────────────────────
-
-PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
-
-# Ensure key directories exist
-DIRS_TO_CREATE = [
-    os.path.join(PROJECT_ROOT, "data", "dnrti_je"),
-    os.path.join(PROJECT_ROOT, "data", "pseudo_labeled"),
-    os.path.join(PROJECT_ROOT, "phase_a", "knowledge"),
-    os.path.join(PROJECT_ROOT, "checkpoints"),
-    os.path.join(PROJECT_ROOT, "logs"),
-]
-
-
-def ensure_dirs():
-    """Create project directories if they don't exist."""
-    for d in DIRS_TO_CREATE:
-        os.makedirs(d, exist_ok=True)
+# =============================================================================
+# Data Split
+# =============================================================================
+TEST_SIZE = 0.2
+VAL_TEST_SPLIT = 0.5

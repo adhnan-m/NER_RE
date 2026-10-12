@@ -1,291 +1,122 @@
-# Hybrid CTI Entity-Relation Extraction System
+# 🚀 TIJERE: Threat Intelligence Joint Entity & Relation Extraction
 
-A **B.Tech Cyber Threat Intelligence** project that extracts entity-relation triples from Cyber Threat Intelligence (CTI) text using a hybrid two-phase architecture.
+A modular PyTorch implementation of the **TIJERE** architecture for joint Named Entity Recognition (NER) and Relation Extraction (RE) on Cyber Threat Intelligence (CTI) text.
 
-## Example
-
-**Input:**
-```
-APT29 used Mimikatz to compromise XYZ Bank in the United States.
-```
-
-**Output:**
-```
-Entities:
-  [HackOrg] APT29
-  [Tool]    Mimikatz
-  [Org]     XYZ Bank
-  [Area]    United States
-
-Triples:
-  (APT29, uses, Mimikatz)
-  (APT29, targets, XYZ Bank)
-  (XYZ Bank, locatedAt, United States)
-```
+> **Reference:** [imouiche/TIJERE](https://github.com/imouiche/TIJERE)
 
 ---
 
-## Architecture
+## 🧠 Architecture
 
-The system uses a sequential **two-phase pipeline**:
-
-| Phase | Role |
-|-------|------|
-| **Phase A** (Offline) | LLM-based data generator: produces high-quality pseudo-labeled NER annotations on unlabeled CTI text |
-| **Phase B** (Training + Inference) | Supervised neural joint NER+RE model: SecureBERT+ -> BiGRU -> CRF (NER) + Entity Pooling/Type Embedding -> Dense (RE) |
-
-### Data Flow
-
-```mermaid
-flowchart LR
-    subgraph A["Phase A - Offline LLM Pipeline"]
-        direction TB
-        A1["Domain Knowledge Extractor"]
-        A2["Reliable Data Annotator"]
-        A3["High-Consistency Filter"]
-        A4["Self-Retrieval Reasoner"]
-        A1 --> A2 --> A3 --> A4
-    end
-
-    subgraph B["Phase B - Joint Neural Model"]
-        direction TB
-        B1["SecureBERT Encoder"]
-        B2["BiGRU"]
-        B3["NER Head - Dense+CRF"]
-        B4["RE Head - Pool+Dense"]
-        B1 --> B2
-        B2 --> B3
-        B2 --> B4
-    end
-
-    INPUT["Unlabeled CTI Text"] --> A
-    A -- "Pseudo-Labeled Data" --> B
-    GOLD["DNRTI-JE Gold Data"] --> B
-    B3 --> OUT["Entity-Relation Triples"]
-    B4 --> OUT
 ```
+Input Text
+    ↓
+Tokenisation (RoBERTa / SecureBERT⁺)  +  BIO Label Alignment
+    ↓
+PLM Encoder (contextual embeddings)
+    ↓
+BiGRU (sequential modelling)
+    ├───→ Linear → CRF                    ← NER Head (valid BIO transitions)
+    └───→ Entity-Pair Pooling              ← RE Head
+            + Entity Type Embeddings           (Expert Domain Features)
+            → Dense → Softmax
+```
+
+### Key Innovations (from the paper)
+- **Multi-Sequence Labeling Representation (MSLR):** generates a separate training sequence per entity pair, enabling overlapping relation capture
+- **Expert Domain Features (EDF):** entity masks (positional focus) + entity type embeddings (semantic grounding)
+- **CRF for NER:** enforces valid BIO transition constraints
+- **Security-Aware PLM:** supports SecureBERT⁺ for reduced domain ambiguity
 
 ---
 
-## Project Structure
+## 📁 Project Structure
 
 ```
 NER_RE/
-├── config.py                           # Entity types, relation types, hyperparameters
-├── main.py                             # CLI entry point
-├── requirements.txt                    # Python dependencies
-│
-├── phase_a/                            # Self-Improving NER (LLM-based)
-│   ├── domain_knowledge_extractor.py   #   LLM knowledge generation per entity type
-│   ├── reliable_data_annotator.py      #   Multi-round LLM annotation (Co-STAR prompts)
-│   ├── high_consistency_filter.py      #   SC scoring + two-stage threshold filtering
-│   ├── self_retrieval_reasoner.py      #   Demo pool + MDIDR retrieval
-│   ├── bio_label_converter.py          #   JSON entities -> BIO token labels (bridge)
-│   └── pipeline.py                     #   Orchestrates the full self-improving loop
-│
-├── models/                             # Joint Neural Model
-│   └── joint_model.py                  #   SecureBERT+ -> BiGRU -> CRF + RE Dense
-│
-├── data/                               # Dataset handling
-│   └── dataset.py                      #   MSLR generation, BIO alignment, entity pairs
-│
-├── training/                           # Training pipeline
-│   ├── trainer.py                      #   Joint NER+RE training loop
-│   └── evaluate.py                     #   P/R/F1 metrics for NER and RE
-│
-├── inference/                          # Inference pipeline
-│   └── predict.py                      #   Text -> entities -> pairs -> relations -> triples
-│
-├── checkpoints/                        # Saved model weights (created at runtime)
-└── data/dnrti_je/                      # Training data directory (created at runtime)
+├── config.py          # Central configuration (labels, hyperparams, paths)
+├── data_utils.py      # Tokenisation, BIO alignment, MSLR sample generation
+├── model.py           # TIJERE model (PLM → BiGRU → CRF + RE classifier)
+├── trainer.py         # Training loop with joint loss
+├── evaluate.py        # Test-set evaluation with detailed reports
+├── inference.py       # Single-sentence prediction
+├── main.py            # CLI entry point
+├── requirements.txt   # Python dependencies
+├── data/              # Dataset JSON files (gitignored)
+│   └── dnrti-je.json  # DNRTI-JE dataset (download separately)
+├── checkpoints/       # Saved model weights (gitignored)
+└── logs/              # Training history (gitignored)
 ```
 
 ---
 
-## Setup on a New System
+## ⚡ Quick Start
 
-### Prerequisites
-
-- **Python 3.10+** (tested on Python 3.13)
-- **Git**
-- **GPU (optional):** CUDA-compatible GPU recommended for faster training. CPU works but is slower (~10 min/epoch on demo data).
-- **Ollama (optional):** Only needed for Phase A (LLM-based data generation). Not required for Phase B training/inference.
-
-### Step 1: Clone the Repository
-
-```bash
-git clone https://github.com/adhnan-m/NER_RE.git
-cd NER_RE
-```
-
-### Step 2: Create a Virtual Environment (Recommended)
-
-**Windows:**
-```bash
-python -m venv venv
-venv\Scripts\activate
-```
-
-**Linux/macOS:**
-```bash
-python3 -m venv venv
-source venv/bin/activate
-```
-
-### Step 3: Install Dependencies
-
-**With GPU (CUDA):**
-```bash
-pip install torch --index-url https://download.pytorch.org/whl/cu121
-pip install transformers pytorch-crf sentence-transformers seqeval scikit-learn tqdm pyyaml ollama
-```
-
-**CPU only:**
-```bash
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install transformers pytorch-crf sentence-transformers seqeval scikit-learn tqdm pyyaml ollama
-```
-
-Or install all at once from `requirements.txt`:
+### 1. Install dependencies
 ```bash
 pip install -r requirements.txt
 ```
 
-> **Note:** The first run will download the **SecureBERT+** model (~500 MB) from HuggingFace. This is a one-time download and will be cached for future runs.
-
-### Step 4: Verify Installation
-
-Run the built-in demo to verify everything works:
-
-```bash
-python main.py --demo
+### 2. Place the dataset
+Download `dnrti-je.json` from the [TIJERE repo](https://github.com/imouiche/TIJERE) and place it in `data/`:
+```
+data/dnrti-je.json
 ```
 
-This will:
-1. Create sample training data (6 CTI sentences)
-2. Generate MSLR datasets
-3. Download SecureBERT+ (first time only)
-4. Train the joint model for 2 epochs
-5. Run inference on test sentences
-
-Expected output: decreasing loss across epochs and triple-format output.
-
----
-
-## Usage
-
-### Quick Demo
-
+### 3. Prepare data splits
 ```bash
-python main.py --demo
+python main.py prepare
 ```
 
-### Train on Your Data
-
-Prepare training data in DNRTI-JE JSON format:
-
-```json
-[
-  {
-    "text": "APT29 used Mimikatz to compromise XYZ Bank.",
-    "entities": [
-      {"start": 0, "end": 5, "type": "HackOrg", "text": "APT29"},
-      {"start": 11, "end": 19, "type": "Tool", "text": "Mimikatz"},
-      {"start": 34, "end": 42, "type": "Org", "text": "XYZ Bank"}
-    ],
-    "relations": [
-      {"head": 0, "tail": 1, "type": "uses"},
-      {"head": 0, "tail": 2, "type": "targets"}
-    ]
-  }
-]
+### 4. Train
+```bash
+python main.py train
 ```
 
-Then train:
-
+### 5. Evaluate
 ```bash
-python main.py --phase b --mode train \
-  --train-data data/dnrti_je/train.json \
-  --val-data data/dnrti_je/val.json \
-  --epochs 4 \
-  --batch-size 8
+python main.py evaluate
 ```
 
-### Run Inference
-
+### 6. Predict
 ```bash
-python main.py --phase b --mode infer \
-  --model-path checkpoints/best_model.pt \
-  --text "Lazarus Group exploited CVE-2023-23397 to target financial institutions."
-```
-
-### Generate Pseudo-Labels with Phase A (Optional)
-
-Requires [Ollama](https://ollama.com/) running locally:
-
-```bash
-# Install and start Ollama, then pull a model
-ollama pull mistral
-
-# Prepare a text file with one CTI sentence per line
-# Then run Phase A
-python main.py --phase a --input data/unlabeled_cti.txt
+python main.py predict "APT33 used NANOCORE to target Saudi Arabian organizations in 2018"
 ```
 
 ---
 
-## Entity Types (DNRTI-JE Schema)
+## 📊 Dataset: DNRTI-JE
 
-| Type | Description | Example |
-|------|-------------|---------|
-| HackOrg | Threat actor group | APT29, Lazarus Group |
-| OffAct | Offensive action | phishing campaign |
-| SamFile | Malware sample | payload.exe |
-| SecTeam | Security team | FireEye, CrowdStrike |
-| Tool | Hacking tool | Mimikatz, Cobalt Strike |
-| Time | Temporal reference | January 2023 |
-| Purp | Purpose/motivation | espionage |
-| Area | Geographic region | United States |
-| Org | Target organization | XYZ Bank |
-| Way | Attack method | spear-phishing |
-| Exp | Exploit/vulnerability | CVE-2021-44228 |
-| Features | Malware characteristics | encrypted communication |
-
-## Relation Types
-
-| Relation | Example |
-|----------|---------|
-| uses | (APT29, uses, Mimikatz) |
-| targets | (APT29, targets, XYZ Bank) |
-| locatedAt | (XYZ Bank, locatedAt, United States) |
-| discovers | (FireEye, discovers, Fancy Bear) |
-| analyses | (Kaspersky, analyses, trojan sample) |
-| hasAttackTime | (APT29, hasAttackTime, 2023) |
-| hasCharacteristics | (malware, hasCharacteristics, persistence) |
-| motivates | (espionage, motivates, APT29) |
-| monitors | (CrowdStrike, monitors, DarkSide) |
-| associatedWith | (tool, associatedWith, campaign) |
+| Property        | Value                          |
+|-----------------|--------------------------------|
+| Entity types    | 13 (Area, Exp, Features, HackOrg, OffAct, Org, Purp, SamFile, SecTeam, Time, Tool, Way) |
+| Relation types  | 15 + noRelation                |
+| Labelling       | BIO scheme                     |
+| Total samples   | ~6,579 sentences               |
 
 ---
 
-## Configuration
+## ⚙️ Configuration
 
-All hyperparameters are in [`config.py`](config.py):
+All hyperparameters are centralised in [`config.py`](config.py):
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `encoder_model_name` | `ehsanaghaei/SecureBERT_Plus` | Pretrained transformer encoder |
-| `max_seq_length` | 256 | Maximum token sequence length |
-| `bigru_hidden_size` | 256 | BiGRU hidden dim (total = 512 bidirectional) |
-| `learning_rate` | 2e-5 | Learning rate for task-specific layers |
-| `encoder_learning_rate` | 1e-5 | Lower LR for pretrained encoder |
-| `batch_size` | 8 | Training batch size |
-| `num_epochs` | 4 | Number of training epochs |
-| `ner_loss_weight` | 1.0 | Weight for NER loss (alpha) |
-| `re_loss_weight` | 1.0 | Weight for RE loss (beta) |
+| Parameter          | Default          |
+|--------------------|------------------|
+| PLM                | `roberta-base`   |
+| Max sequence length| 150              |
+| BiGRU hidden       | 256              |
+| Entity type emb    | 50               |
+| Batch size         | 16               |
+| Epochs             | 30               |
+| Learning rate      | 2e-5             |
+
+To use **SecureBERT⁺**, change `PLM_MODEL_NAME` in `config.py`:
+```python
+PLM_MODEL_NAME = "ehsanaghaei/SecureBERT_Plus"
+```
 
 ---
 
-## License
+## 📌 License
 
-This project is for academic/research purposes as part of a B.Tech Cyber Threat Intelligence project.
+This implementation follows the original TIJERE repository. See the original repo for licensing details.

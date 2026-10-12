@@ -1,415 +1,133 @@
 """
-Main Entry Point — Hybrid CTI Entity–Relation Extraction System
-
-Architecture:
-  Phase A: LLM-based zero-shot self-improving NER for data generation
-  Phase B: Joint neural NER+RE with SecureBERT+ / BiGRU / MSLR / EDF / CRF
-
+TIJERE — Main Entry Point
+==========================
 Usage:
-  # Phase A: Generate pseudo-labeled data from unlabeled CTI text
-  python main.py --phase a --input data/unlabeled_cti.txt
-
-  # Phase B: Train the joint model
-  python main.py --phase b --mode train --train-data data/dnrti_je/train.json --val-data data/dnrti_je/val.json
-
-  # Phase B: Run inference on new CTI text
-  python main.py --phase b --mode infer --model-path checkpoints/best_model.pt --text "APT29 used Mimikatz to compromise XYZ Bank."
-
-  # Full demo: train on sample data and run inference
-  python main.py --demo
+    python main.py prepare          # Split dataset into train/dev/test
+    python main.py train            # Train the joint NER+RE model
+    python main.py evaluate         # Evaluate on test set
+    python main.py predict "text"   # Run inference on a sentence
 """
 
-import argparse
-import json
-import os
 import sys
-
+import os
 import torch
+import random
+import numpy as np
 
-from config import PhaseAConfig, PhaseBConfig, ensure_dirs
-from models.joint_model import JointModel
-from data.dataset import JointDataset, collate_fn
-from training.trainer import JointTrainer
-from inference.predict import InferencePipeline
-
-
-def create_sample_data():
-    """
-    Create a small sample dataset in DNRTI-JE format for demonstration.
-
-    This sample data uses the DNRTI-JE dataset format:
-    each sample has text, entities (with start/end/type), relations
-    (with head/tail entity indices and type), and entity_labels (BIO).
-    """
-    samples = [
-        {
-            "text": "APT29 used Mimikatz to compromise XYZ Bank in the United States.",
-            "entities": [
-                {"start": 0, "end": 5, "type": "HackOrg", "text": "APT29"},
-                {"start": 11, "end": 19, "type": "Tool", "text": "Mimikatz"},
-                {"start": 34, "end": 42, "type": "Org", "text": "XYZ Bank"},
-                {"start": 50, "end": 63, "type": "Area", "text": "United States"},
-            ],
-            "relations": [
-                {"head": 0, "tail": 1, "type": "uses"},
-                {"head": 0, "tail": 2, "type": "targets"},
-                {"head": 2, "tail": 3, "type": "locatedAt"},
-            ],
-        },
-        {
-            "text": "Lazarus Group deployed HOPLIGHT malware to target financial institutions in South Korea during 2022.",
-            "entities": [
-                {"start": 0, "end": 13, "type": "HackOrg", "text": "Lazarus Group"},
-                {"start": 23, "end": 31, "type": "SamFile", "text": "HOPLIGHT"},
-                {"start": 50, "end": 73, "type": "Org", "text": "financial institutions"},
-                {"start": 77, "end": 88, "type": "Area", "text": "South Korea"},
-                {"start": 96, "end": 100, "type": "Time", "text": "2022"},
-            ],
-            "relations": [
-                {"head": 0, "tail": 1, "type": "uses"},
-                {"head": 0, "tail": 2, "type": "targets"},
-                {"head": 2, "tail": 3, "type": "locatedAt"},
-                {"head": 0, "tail": 4, "type": "hasAttackTime"},
-            ],
-        },
-        {
-            "text": "FireEye discovered that Fancy Bear exploited CVE-2023-23397 for espionage purposes.",
-            "entities": [
-                {"start": 0, "end": 7, "type": "SecTeam", "text": "FireEye"},
-                {"start": 23, "end": 33, "type": "HackOrg", "text": "Fancy Bear"},
-                {"start": 43, "end": 57, "type": "Exp", "text": "CVE-2023-23397"},
-                {"start": 62, "end": 71, "type": "Purp", "text": "espionage"},
-            ],
-            "relations": [
-                {"head": 0, "tail": 1, "type": "discovers"},
-                {"head": 1, "tail": 2, "type": "uses"},
-                {"head": 3, "tail": 1, "type": "motivates"},
-            ],
-        },
-        {
-            "text": "Kaspersky Lab analyzed a trojan sample that uses encrypted communication as a persistence mechanism.",
-            "entities": [
-                {"start": 0, "end": 13, "type": "SecTeam", "text": "Kaspersky Lab"},
-                {"start": 24, "end": 37, "type": "SamFile", "text": "trojan sample"},
-                {"start": 48, "end": 72, "type": "Features", "text": "encrypted communication"},
-                {"start": 78, "end": 100, "type": "Features", "text": "persistence mechanism"},
-            ],
-            "relations": [
-                {"head": 0, "tail": 1, "type": "analyses"},
-                {"head": 1, "tail": 2, "type": "hasCharacteristics"},
-                {"head": 1, "tail": 3, "type": "hasCharacteristics"},
-            ],
-        },
-        {
-            "text": "Equation Group conducted spear-phishing attacks against energy companies in the Middle East.",
-            "entities": [
-                {"start": 0, "end": 14, "type": "HackOrg", "text": "Equation Group"},
-                {"start": 25, "end": 40, "type": "Way", "text": "spear-phishing"},
-                {"start": 57, "end": 74, "type": "Org", "text": "energy companies"},
-                {"start": 82, "end": 93, "type": "Area", "text": "Middle East"},
-            ],
-            "relations": [
-                {"head": 0, "tail": 1, "type": "uses"},
-                {"head": 0, "tail": 2, "type": "targets"},
-                {"head": 2, "tail": 3, "type": "locatedAt"},
-            ],
-        },
-        {
-            "text": "CrowdStrike monitors DarkSide ransomware operations that target oil and gas companies.",
-            "entities": [
-                {"start": 0, "end": 12, "type": "SecTeam", "text": "CrowdStrike"},
-                {"start": 22, "end": 30, "type": "HackOrg", "text": "DarkSide"},
-                {"start": 60, "end": 85, "type": "Org", "text": "oil and gas companies"},
-            ],
-            "relations": [
-                {"head": 0, "tail": 1, "type": "monitors"},
-                {"head": 1, "tail": 2, "type": "targets"},
-            ],
-        },
-    ]
-
-    return samples
+from config import (
+    SEED, DEVICE, BATCH_SIZE, NUM_EPOCHS, MAX_SEQ_LEN,
+    CHECKPOINT_DIR, DATA_DIR, LOG_DIR,
+)
 
 
-def run_demo():
-    """
-    Full demonstration: create sample data → train → infer.
+def set_seed(seed: int = SEED):
+    """Reproducibility."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
 
-    This shows the complete Phase B pipeline working end-to-end.
-    """
-    print("="*60)
-    print("HYBRID CTI ENTITY-RELATION EXTRACTION SYSTEM")
-    print("Demo Mode")
-    print("="*60)
 
-    ensure_dirs()
+def cmd_prepare():
+    """Split the DNRTI-JE dataset into train / dev / test."""
+    from data_utils import prepare_splits
+    prepare_splits()
 
-    # Step 1: Create sample data
-    print("\n[1/4] Creating sample training data...")
-    samples = create_sample_data()
 
-    train_path = os.path.join("data", "dnrti_je", "train.json")
-    val_path = os.path.join("data", "dnrti_je", "val.json")
+def cmd_train():
+    """Train the TIJERE model."""
+    from data_utils import RoBERTaEncoder, get_dataloaders
+    from model import TIJERE
+    from trainer import train
 
-    # Use all samples for training, last 2 for validation (demo only)
-    with open(train_path, "w", encoding="utf-8") as f:
-        json.dump(samples, f, indent=2)
-    with open(val_path, "w", encoding="utf-8") as f:
-        json.dump(samples[-2:], f, indent=2)
+    set_seed()
 
-    print(f"  Train: {len(samples)} samples -> {train_path}")
-    print(f"  Val: 2 samples -> {val_path}")
-
-    # Step 2: Create datasets
-    print("\n[2/4] Building MSLR datasets...")
-    config = PhaseBConfig()
-
-    train_dataset = JointDataset(
-        data_path=train_path,
-        tokenizer_name=config.encoder_model_name,
-        max_seq_length=config.max_seq_length,
-    )
-    val_dataset = JointDataset(
-        data_path=val_path,
-        tokenizer_name=config.encoder_model_name,
-        max_seq_length=config.max_seq_length,
+    encoder = RoBERTaEncoder()
+    train_loader, dev_loader, _ = get_dataloaders(
+        batch_size=BATCH_SIZE, encoder=encoder, max_len=MAX_SEQ_LEN
     )
 
-    print(f"  Train MSLR samples: {len(train_dataset)}")
-    print(f"  Val MSLR samples: {len(val_dataset)}")
-
-    # Step 3: Create model and train
-    print("\n[3/4] Initializing model and training...")
-    model = JointModel(
-        encoder_model_name=config.encoder_model_name,
-        encoder_hidden_size=config.encoder_hidden_size,
-        bigru_hidden_size=config.bigru_hidden_size,
-        bigru_num_layers=config.bigru_num_layers,
-        bigru_dropout=config.bigru_dropout,
-        entity_type_embedding_dim=config.entity_type_embedding_dim,
-        num_ner_labels=config.num_ner_labels,
-        num_relations=config.num_relations,
-        ner_loss_weight=config.ner_loss_weight,
-        re_loss_weight=config.re_loss_weight,
-    )
-
+    model = TIJERE()
     total_params = sum(p.numel() for p in model.parameters())
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    print(f"  Total parameters: {total_params:,}")
-    print(f"  Trainable parameters: {trainable_params:,}")
+    print(f"\nModel: TIJERE")
+    print(f"  Total params:     {total_params:,}")
+    print(f"  Trainable params: {trainable_params:,}")
+    print(f"  Device:           {DEVICE}")
+    print()
 
-    trainer = JointTrainer(
-        model=model,
-        train_dataset=train_dataset,
-        val_dataset=val_dataset,
-        batch_size=config.batch_size,
-        learning_rate=config.learning_rate,
-        encoder_learning_rate=config.encoder_learning_rate,
-        num_epochs=2,  # Short demo
-        warmup_ratio=config.warmup_ratio,
-        weight_decay=config.weight_decay,
-        max_grad_norm=config.max_grad_norm,
-        model_save_dir=config.model_save_dir,
-    )
-
-    history = trainer.train()
-
-    # Step 4: Inference
-    print("\n[4/4] Running inference...")
-    pipeline = InferencePipeline(
-        model=model,
-        tokenizer_name=config.encoder_model_name,
-        max_seq_length=config.max_seq_length,
-    )
-
-    test_texts = [
-        "APT29 used Mimikatz to compromise XYZ Bank.",
-        "Mandiant discovered that Lazarus Group exploited PrintNightmare for financial gain.",
-        "CrowdStrike analyzed a backdoor sample with anti-analysis techniques targeting defense contractors.",
-    ]
-
-    print("\n" + "="*60)
-    print("INFERENCE RESULTS")
-    print("="*60)
-
-    for text in test_texts:
-        result = pipeline.extract_triples(text)
-        print(f"\n{pipeline.format_triples(result)}")
-        print("-"*40)
-
-    print("\n[OK] Demo complete!")
-    return history
+    train(model, train_loader, dev_loader, num_epochs=NUM_EPOCHS, device=DEVICE)
 
 
-def run_train(args):
-    """Train the joint model on provided data."""
-    ensure_dirs()
-    config = PhaseBConfig()
-
-    train_path = args.train_data or config.train_data_path
-    val_path = args.val_data or config.val_data_path
-
-    print("[Train] Loading datasets...")
-    train_dataset = JointDataset(
-        data_path=train_path,
-        tokenizer_name=config.encoder_model_name,
-        max_seq_length=config.max_seq_length,
-    )
-
-    val_dataset = None
-    if val_path and os.path.exists(val_path):
-        val_dataset = JointDataset(
-            data_path=val_path,
-            tokenizer_name=config.encoder_model_name,
-            max_seq_length=config.max_seq_length,
-        )
-
-    print(f"[Train] Train MSLR samples: {len(train_dataset)}")
-    if val_dataset:
-        print(f"[Train] Val MSLR samples: {len(val_dataset)}")
-
-    model = JointModel(
-        encoder_model_name=config.encoder_model_name,
-        encoder_hidden_size=config.encoder_hidden_size,
-        bigru_hidden_size=config.bigru_hidden_size,
-        bigru_num_layers=config.bigru_num_layers,
-        bigru_dropout=config.bigru_dropout,
-        entity_type_embedding_dim=config.entity_type_embedding_dim,
-        num_ner_labels=config.num_ner_labels,
-        num_relations=config.num_relations,
-        ner_loss_weight=config.ner_loss_weight,
-        re_loss_weight=config.re_loss_weight,
-    )
-
-    trainer = JointTrainer(
-        model=model,
-        train_dataset=train_dataset,
-        val_dataset=val_dataset,
-        batch_size=args.batch_size or config.batch_size,
-        learning_rate=config.learning_rate,
-        encoder_learning_rate=config.encoder_learning_rate,
-        num_epochs=args.epochs or config.num_epochs,
-        warmup_ratio=config.warmup_ratio,
-        weight_decay=config.weight_decay,
-        max_grad_norm=config.max_grad_norm,
-        model_save_dir=args.save_dir or config.model_save_dir,
-    )
-
-    trainer.train()
+def cmd_evaluate():
+    """Evaluate the best model on the test set."""
+    from evaluate import run_evaluation
+    run_evaluation()
 
 
-def run_infer(args):
-    """Run inference on input text."""
-    config = PhaseBConfig()
+def cmd_predict(text: str):
+    """Run inference on a single sentence."""
+    from inference import load_model, predict
+    from data_utils import RoBERTaEncoder
 
-    model_path = args.model_path or config.best_model_path
-    if not os.path.exists(model_path):
-        print(f"[Infer] Error: Model not found at {model_path}")
-        print("[Infer] Please train a model first with: python main.py --phase b --mode train")
-        return
+    model = load_model()
+    encoder = RoBERTaEncoder()
+    result = predict(model, text, encoder=encoder)
 
-    print(f"[Infer] Loading model from {model_path}...")
-    model = JointModel(
-        encoder_model_name=config.encoder_model_name,
-        encoder_hidden_size=config.encoder_hidden_size,
-        bigru_hidden_size=config.bigru_hidden_size,
-        bigru_num_layers=config.bigru_num_layers,
-        bigru_dropout=config.bigru_dropout,
-        entity_type_embedding_dim=config.entity_type_embedding_dim,
-        num_ner_labels=config.num_ner_labels,
-        num_relations=config.num_relations,
-    )
-    model.load_state_dict(torch.load(model_path, map_location="cpu"))
+    print("\n" + "=" * 60)
+    print("PREDICTION")
+    print("=" * 60)
+    print(f"Text: {result['text']}\n")
 
-    pipeline = InferencePipeline(
-        model=model,
-        tokenizer_name=config.encoder_model_name,
-        max_seq_length=config.max_seq_length,
-    )
+    if result["entities"]:
+        print("Entities:")
+        for i, ent in enumerate(result["entities"]):
+            print(f"  [{i}] {ent['text']:30s}  ({ent['type']})")
+    else:
+        print("No entities found.")
 
-    text = args.text
-    if not text:
-        text = input("Enter CTI text: ")
-
-    result = pipeline.extract_triples(text)
-    print(f"\n{pipeline.format_triples(result)}")
-
-
-def run_phase_a(args):
-    """Run Phase A: LLM-based pseudo-label generation."""
-    from phase_a.pipeline import PhaseAPipeline
-
-    config = PhaseAConfig()
-
-    # Load input texts
-    input_path = args.input
-    if not input_path or not os.path.exists(input_path):
-        print("[Phase A] Error: Please provide --input path to unlabeled CTI text file")
-        print("  The file should contain one CTI sentence per line.")
-        return
-
-    with open(input_path, "r", encoding="utf-8") as f:
-        texts = [line.strip() for line in f if line.strip()]
-
-    print(f"[Phase A] Loaded {len(texts)} CTI text samples")
-
-    pipeline = PhaseAPipeline(
-        llm_model=config.llm_model,
-        llm_base_url=config.llm_base_url,
-        num_sampling_rounds=config.num_sampling_rounds,
-        temperature=config.temperature,
-        num_demos=config.num_demo_samples,
-        num_nearest_neighbors=config.num_nearest_neighbors,
-        entity_threshold=config.entity_threshold,
-        sample_threshold=config.sample_threshold,
-    )
-
-    pipeline.process_corpus(
-        texts,
-        knowledge_path=os.path.join(config.output_dir, "domain_knowledge.json"),
-        output_dir=config.output_dir,
-    )
+    if result["relations"]:
+        print("\nRelations:")
+        for rel in result["relations"]:
+            print(
+                f"  {rel['head']} ({rel['head_type']}) "
+                f"──[{rel['relation']}]──▶ "
+                f"{rel['tail']} ({rel['tail_type']})"
+            )
+    else:
+        print("\nNo relations found.")
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Hybrid CTI Entity-Relation Extraction System"
-    )
-    parser.add_argument(
-        "--phase", choices=["a", "b"],
-        help="Phase to run: 'a' for data generation, 'b' for model training/inference"
-    )
-    parser.add_argument(
-        "--mode", choices=["train", "infer"],
-        help="Mode for Phase B: 'train' or 'infer'"
-    )
-    parser.add_argument("--demo", action="store_true", help="Run full demo")
-    parser.add_argument("--input", type=str, help="Input file path (Phase A)")
-    parser.add_argument("--text", type=str, help="Input CTI text (Phase B inference)")
-    parser.add_argument("--train-data", type=str, help="Training data path")
-    parser.add_argument("--val-data", type=str, help="Validation data path")
-    parser.add_argument("--model-path", type=str, help="Model checkpoint path")
-    parser.add_argument("--save-dir", type=str, help="Model save directory")
-    parser.add_argument("--batch-size", type=int, help="Training batch size")
-    parser.add_argument("--epochs", type=int, help="Number of training epochs")
+    os.makedirs(DATA_DIR, exist_ok=True)
+    os.makedirs(CHECKPOINT_DIR, exist_ok=True)
+    os.makedirs(LOG_DIR, exist_ok=True)
 
-    args = parser.parse_args()
+    if len(sys.argv) < 2:
+        print(__doc__)
+        sys.exit(0)
 
-    if args.demo:
-        run_demo()
-    elif args.phase == "a":
-        run_phase_a(args)
-    elif args.phase == "b":
-        if args.mode == "train":
-            run_train(args)
-        elif args.mode == "infer":
-            run_infer(args)
-        else:
-            print("Please specify --mode (train or infer) for Phase B")
-            parser.print_help()
+    command = sys.argv[1].lower()
+
+    if command == "prepare":
+        cmd_prepare()
+    elif command == "train":
+        cmd_train()
+    elif command == "evaluate":
+        cmd_evaluate()
+    elif command == "predict":
+        if len(sys.argv) < 3:
+            print("Usage: python main.py predict \"Your threat intel sentence here\"")
+            sys.exit(1)
+        text = " ".join(sys.argv[2:])
+        cmd_predict(text)
     else:
-        print("Please specify --phase (a or b) or --demo")
-        parser.print_help()
+        print(f"Unknown command: {command}")
+        print(__doc__)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
