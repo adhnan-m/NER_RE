@@ -184,6 +184,42 @@ def evaluate(model, loader, device):
 
 
 # ============================================================================
+# Checkpoint helpers (resume support)
+# ============================================================================
+RESUME_CKPT = os.path.join(CHECKPOINT_DIR, "resume_checkpoint.pt")
+
+
+def save_resume_checkpoint(
+    model, optimiser, scheduler, epoch, best_f1, history, path=RESUME_CKPT
+):
+    """Save full training state so training can be resumed later."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    torch.save(
+        {
+            "epoch": epoch,
+            "model_state_dict": model.state_dict(),
+            "optimiser_state_dict": optimiser.state_dict(),
+            "scheduler_state_dict": scheduler.state_dict(),
+            "best_f1": best_f1,
+            "history": history,
+        },
+        path,
+    )
+
+
+def load_resume_checkpoint(model, optimiser, scheduler, device, path=RESUME_CKPT):
+    """Load a previously saved training state. Returns (start_epoch, best_f1, history)."""
+    ckpt = torch.load(path, map_location=device)
+    model.load_state_dict(ckpt["model_state_dict"])
+    optimiser.load_state_dict(ckpt["optimiser_state_dict"])
+    scheduler.load_state_dict(ckpt["scheduler_state_dict"])
+    start_epoch = ckpt["epoch"] + 1  # resume from next epoch
+    best_f1 = ckpt["best_f1"]
+    history = ckpt["history"]
+    return start_epoch, best_f1, history
+
+
+# ============================================================================
 # Full training driver
 # ============================================================================
 def train(
@@ -194,6 +230,7 @@ def train(
     device=DEVICE,
     lr: float = LEARNING_RATE,
     weight_decay: float = WEIGHT_DECAY,
+    resume: bool = False,
 ):
     os.makedirs(CHECKPOINT_DIR, exist_ok=True)
     os.makedirs(LOG_DIR, exist_ok=True)
@@ -208,8 +245,19 @@ def train(
 
     best_f1 = 0.0
     history = []
+    start_epoch = 1
 
-    for epoch in range(1, num_epochs + 1):
+    # ── Resume from checkpoint if requested ────────────────────────────
+    if resume and os.path.exists(RESUME_CKPT):
+        start_epoch, best_f1, history = load_resume_checkpoint(
+            model, optimiser, scheduler, device
+        )
+        print(f"\n✓ Resumed from epoch {start_epoch - 1} (best Avg-F1={best_f1:.4f})")
+        print(f"  Continuing training from epoch {start_epoch} to {num_epochs}\n")
+    elif resume:
+        print("\n⚠ No resume checkpoint found — starting from scratch.\n")
+
+    for epoch in range(start_epoch, num_epochs + 1):
         t0 = time.time()
 
         train_metrics = train_one_epoch(model, train_loader, optimiser, scheduler, device)
@@ -237,12 +285,15 @@ def train(
         }
         history.append(entry)
 
-        # Save best model
+        # Save best model (weights only — for inference)
         if avg_f1 > best_f1:
             best_f1 = avg_f1
             ckpt_path = os.path.join(CHECKPOINT_DIR, "best_model.pt")
             torch.save(model.state_dict(), ckpt_path)
             print(f"  ✓ New best model saved (Avg-F1={best_f1:.4f})")
+
+        # Save resume checkpoint (full state — every epoch)
+        save_resume_checkpoint(model, optimiser, scheduler, epoch, best_f1, history)
 
         # Print detailed reports every 5 epochs
         if epoch % 5 == 0 or epoch == num_epochs:

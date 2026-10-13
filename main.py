@@ -2,10 +2,11 @@
 TIJERE — Main Entry Point
 ==========================
 Usage:
-    python main.py prepare          # Split dataset into train/dev/test
-    python main.py train            # Train the joint NER+RE model
-    python main.py evaluate         # Evaluate on test set
-    python main.py predict "text"   # Run inference on a sentence
+    python main.py prepare              # Split dataset into train/dev/test
+    python main.py train                # Train the joint NER+RE model
+    python main.py train --resume       # Resume training from last checkpoint
+    python main.py evaluate             # Evaluate on test set
+    python main.py predict "text"       # Run inference on a sentence
 """
 
 import sys
@@ -37,7 +38,7 @@ def cmd_prepare():
     prepare_splits()
 
 
-def cmd_train():
+def cmd_train(resume: bool = False):
     """Train the TIJERE model."""
     from data_utils import RoBERTaEncoder, get_dataloaders
     from model import TIJERE
@@ -59,7 +60,7 @@ def cmd_train():
     print(f"  Device:           {DEVICE}")
     print()
 
-    train(model, train_loader, dev_loader, num_epochs=NUM_EPOCHS, device=DEVICE)
+    train(model, train_loader, dev_loader, num_epochs=NUM_EPOCHS, device=DEVICE, resume=resume)
 
 
 def cmd_evaluate():
@@ -115,7 +116,8 @@ def main():
     if command == "prepare":
         cmd_prepare()
     elif command == "train":
-        cmd_train()
+        resume = "--resume" in sys.argv
+        cmd_train(resume=resume)
     elif command == "evaluate":
         cmd_evaluate()
     elif command == "predict":
