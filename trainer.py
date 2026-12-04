@@ -30,6 +30,7 @@ from config import (
     CHECKPOINT_DIR, LOG_DIR,
     LEARNING_RATE, WEIGHT_DECAY, MAX_GRAD_NORM,
     NER_LOSS_WEIGHT, RE_LOSS_WEIGHT,
+    PLM_LR, GRU_LR, HEAD_LR,
 )
 
 
@@ -237,10 +238,23 @@ def train(
 
     model.to(device)
 
-    optimiser = AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
+    # [IMPROVED] Differential Learning Rates
+    # PLM (pretrained) needs slow fine-tuning to preserve learned knowledge.
+    # BiGRU and task heads are randomly initialized and need faster learning.
+    param_groups = [
+        {"params": model.plm.parameters(),                 "lr": PLM_LR},
+        {"params": model.bigru.parameters(),               "lr": GRU_LR},
+        {"params": model.ner_projection.parameters(),      "lr": HEAD_LR},
+        {"params": model.crf.parameters(),                 "lr": HEAD_LR},
+        {"params": model.entity_attention.parameters(),    "lr": HEAD_LR},
+        {"params": model.entity_type_embedding.parameters(),"lr": HEAD_LR},
+        {"params": model.re_classifier.parameters(),       "lr": HEAD_LR},
+    ]
+    optimiser = AdamW(param_groups, weight_decay=weight_decay)
     total_steps = len(train_loader) * num_epochs
     scheduler = OneCycleLR(
-        optimiser, max_lr=lr, total_steps=total_steps, pct_start=0.1
+        optimiser, max_lr=[PLM_LR, GRU_LR, HEAD_LR, HEAD_LR, HEAD_LR, HEAD_LR, HEAD_LR],
+        total_steps=total_steps, pct_start=0.1
     )
 
     best_f1 = 0.0

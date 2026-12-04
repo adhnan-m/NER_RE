@@ -113,7 +113,7 @@ RE_DROPOUT = 0.3
 # =============================================================================
 SEED = 42
 BATCH_SIZE = 16
-NUM_EPOCHS = 30
+NUM_EPOCHS = 15
 LEARNING_RATE = 2e-5
 WEIGHT_DECAY = 0.01
 WARMUP_RATIO = 0.1
@@ -121,6 +121,19 @@ MAX_GRAD_NORM = 1.0
 
 NER_LOSS_WEIGHT = 1.0       # CRF NER loss weight
 RE_LOSS_WEIGHT = 1.0        # RE classification loss weight
+
+# =============================================================================
+# Focal Loss (RE head — handles class imbalance)
+# =============================================================================
+FOCAL_LOSS_GAMMA = 2.0      # Focusing parameter (0 = standard CE)
+FOCAL_LOSS_ALPHA = None     # Per-class weight (None = uniform)
+
+# =============================================================================
+# Differential Learning Rates
+# =============================================================================
+PLM_LR = 2e-5               # PLM (pretrained) — slow fine-tuning
+GRU_LR = 5e-4               # BiGRU — medium
+HEAD_LR = 1e-3              # NER/RE task heads — fast learning
 
 # =============================================================================
 # Device

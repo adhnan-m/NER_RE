@@ -1,7 +1,14 @@
 """
-TIJERE Model — Joint NER + RE
-==============================
-Exact architecture from the TIJERE paper:
+TIJERE Model — Joint NER + RE (Enhanced)
+=========================================
+Enhanced TIJERE architecture with three key improvements over the
+original paper:
+
+  1. Entity-Aware Attention Pooling (replaces mean pooling in RE head)
+  2. Focal Loss for RE (handles class imbalance)
+  3. Differential Learning Rates (configured in trainer.py)
+
+Architecture:
 
   Input
     ↓
@@ -9,15 +16,16 @@ Exact architecture from the TIJERE paper:
     ↓
   BiGRU                         ──  sequential modelling
     ├──→  CRF                   ──  NER head (valid BIO transitions)
-    └──→  Entity Pooling        ──  RE head
+    └──→  Attention Pooling     ──  RE head  [IMPROVED: attention > mean]
             + Entity Type Emb       (Expert Domain Features)
-            + Dense Classifier
+            → Dense → Focal Loss    [IMPROVED: focal > cross-entropy]
 
 Reference: https://github.com/imouiche/TIJERE
 """
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from transformers import RobertaModel
 from torchcrf import CRF
 
@@ -44,15 +52,65 @@ from config import (
     ENTITY_TYPE_EMB_DIM,
     RE_HIDDEN_DIM,
     RE_DROPOUT,
+    FOCAL_LOSS_GAMMA,
+    FOCAL_LOSS_ALPHA,
 )
+
+
+# ======================================================================
+# Focal Loss — down-weights easy / frequent classes, focuses on hard ones
+# ======================================================================
+class FocalLoss(nn.Module):
+    """
+    Focal Loss (Lin et al., 2017) for multi-class classification.
+
+    FL(p_t) = -α_t · (1 - p_t)^γ · log(p_t)
+
+    When γ = 0, this reduces to standard cross-entropy.
+    Higher γ (e.g. 2.0) increasingly suppresses easy-to-classify samples,
+    forcing the model to focus on hard, under-represented classes.
+    """
+
+    def __init__(self, gamma: float = 2.0, alpha=None, reduction: str = "mean"):
+        super().__init__()
+        self.gamma = gamma
+        self.alpha = alpha  # None or tensor of per-class weights
+        self.reduction = reduction
+
+    def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        # Standard cross-entropy per sample (unreduced)
+        ce_loss = F.cross_entropy(logits, targets, reduction="none")
+
+        # p_t = probability of the correct class
+        p_t = torch.exp(-ce_loss)
+
+        # Focal modulating factor
+        focal_weight = (1.0 - p_t) ** self.gamma
+
+        loss = focal_weight * ce_loss
+
+        # Optional per-class weighting
+        if self.alpha is not None:
+            alpha_t = self.alpha.to(logits.device)[targets]
+            loss = alpha_t * loss
+
+        if self.reduction == "mean":
+            return loss.mean()
+        elif self.reduction == "sum":
+            return loss.sum()
+        return loss
 
 
 class TIJERE(nn.Module):
     """
-    Joint NER + RE model following the TIJERE architecture.
+    Enhanced Joint NER + RE model based on the TIJERE architecture.
 
     NER path:  PLM → BiGRU → Linear → CRF
-    RE  path:  PLM → BiGRU → entity-pair pooling ⊕ entity-type embeddings → MLP → softmax
+    RE  path:  PLM → BiGRU → attention pooling ⊕ entity-type embeddings → MLP → softmax
+
+    Improvements over original:
+      • Attention pooling: learns which entity tokens matter most for each relation
+      • Focal Loss: handles the severe noRelation class imbalance in RE
     """
 
     def __init__(
@@ -67,6 +125,8 @@ class TIJERE(nn.Module):
         etype_emb_dim: int = ENTITY_TYPE_EMB_DIM,
         re_hidden: int = RE_HIDDEN_DIM,
         re_dropout: float = RE_DROPOUT,
+        focal_gamma: float = FOCAL_LOSS_GAMMA,
+        focal_alpha=FOCAL_LOSS_ALPHA,
         freeze_plm: bool = False,
     ):
         super().__init__()
@@ -93,13 +153,22 @@ class TIJERE(nn.Module):
         self.crf = CRF(num_ner_labels, batch_first=True)
 
         # ── RE head ──────────────────────────────────────────────────
+        # [IMPROVED] Entity-Aware Attention Pooling
+        # Learns to weight entity tokens by importance instead of
+        # treating all tokens equally (mean pooling).
+        self.entity_attention = nn.Sequential(
+            nn.Linear(bigru_out, bigru_out),
+            nn.Tanh(),
+            nn.Linear(bigru_out, 1),
+        )
+
         # Expert Domain Features: entity-type embedding
         self.entity_type_embedding = nn.Embedding(
             num_ner_labels, etype_emb_dim, padding_idx=0
         )
 
         # RE classifier input = concat of:
-        #   entity-pair pooled repr (bigru_out)
+        #   attention-pooled entity-pair repr (bigru_out)
         #   + entity_type_emb × 2 (for both entities)
         re_input_dim = bigru_out + etype_emb_dim * 2
 
@@ -109,6 +178,9 @@ class TIJERE(nn.Module):
             nn.Dropout(re_dropout),
             nn.Linear(re_hidden, num_re_labels),
         )
+
+        # [IMPROVED] Focal Loss for RE (handles class imbalance)
+        self.focal_loss = FocalLoss(gamma=focal_gamma, alpha=focal_alpha)
 
     # ------------------------------------------------------------------
     # Forward
@@ -134,9 +206,17 @@ class TIJERE(nn.Module):
         ner_emissions = self.ner_projection(gru_out)  # (B, L, num_ner)
 
         # ── RE branch ───────────────────────────────────────────────
-        # Masked entity-pair pooling (mean of entity tokens)
-        mask_f = entity_pair_mask.unsqueeze(-1).float()  # (B, L, 1)
-        pooled = (gru_out * mask_f).sum(dim=1) / (mask_f.sum(dim=1) + 1e-9)  # (B, D)
+        # [IMPROVED] Entity-Aware Attention Pooling
+        # Instead of mean pooling (treats all entity tokens equally),
+        # attention learns which tokens are most informative for the
+        # relation between this specific entity pair.
+        attn_scores = self.entity_attention(gru_out).squeeze(-1)  # (B, L)
+        # Mask out non-entity tokens with -inf so they get zero attention
+        attn_scores = attn_scores.masked_fill(entity_pair_mask == 0, float("-inf"))
+        attn_weights = torch.softmax(attn_scores, dim=1)           # (B, L)
+        # Handle edge case: if all positions are masked, softmax gives NaN
+        attn_weights = attn_weights.nan_to_num(0.0)
+        pooled = torch.bmm(attn_weights.unsqueeze(1), gru_out).squeeze(1)  # (B, D)
 
         # Expert Domain Feature: entity-type embeddings
         etype_emb_0 = self.entity_type_embedding(entity_type_ids[:, 0])  # (B, E)
@@ -157,7 +237,8 @@ class TIJERE(nn.Module):
             )
 
         if re_labels is not None:
-            re_loss = nn.functional.cross_entropy(re_logits, re_labels)
+            # [IMPROVED] Focal Loss instead of standard cross-entropy
+            re_loss = self.focal_loss(re_logits, re_labels)
 
         if ner_loss is not None and re_loss is not None:
             loss = ner_loss + re_loss

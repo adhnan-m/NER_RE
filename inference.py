@@ -112,8 +112,12 @@ def predict(
             ).to(device)
 
             # Forward RE branch (reuse gru_out)
-            mask_f = entity_pair_mask.unsqueeze(-1).float()
-            pooled = (gru_out * mask_f).sum(dim=1) / (mask_f.sum(dim=1) + 1e-9)
+            # [IMPROVED] Attention pooling instead of mean pooling
+            attn_scores = model.entity_attention(gru_out).squeeze(-1)
+            attn_scores = attn_scores.masked_fill(entity_pair_mask == 0, float("-inf"))
+            attn_weights = torch.softmax(attn_scores, dim=1)
+            attn_weights = attn_weights.nan_to_num(0.0)
+            pooled = torch.bmm(attn_weights.unsqueeze(1), gru_out).squeeze(1)
             etype_emb_0 = model.entity_type_embedding(entity_type_ids[:, 0])
             etype_emb_1 = model.entity_type_embedding(entity_type_ids[:, 1])
             re_input = torch.cat([pooled, etype_emb_0, etype_emb_1], dim=-1)
